@@ -4,6 +4,9 @@ import urllib.parse
 import json
 import urllib.request
 
+HTTP_TIMEOUT = 15  # seconds — bound every request so a stalled API can't hang the agent turn
+
+
 def cmd_weather(query: str):
     """Get weather using Google Places API (for coordinates) and Google Weather API"""
     api_key = os.environ.get("GOOGLE_WEATHER_API_KEY") or os.environ.get("GOOGLE_PLACES_API_KEY")
@@ -23,7 +26,7 @@ def cmd_weather(query: str):
     req_places = urllib.request.Request(places_url, data=json.dumps(places_data).encode("utf-8"), headers=places_headers, method="POST")
     
     try:
-        with urllib.request.urlopen(req_places) as response:
+        with urllib.request.urlopen(req_places, timeout=HTTP_TIMEOUT) as response:
             result = json.loads(response.read().decode())
             places = result.get("places", [])
             
@@ -40,11 +43,16 @@ def cmd_weather(query: str):
         print(f"Failed to find location coordinates: {e}")
         return
 
-    # Step 2: Fetch Current Conditions
-    weather_url = f"https://weather.googleapis.com/v1/currentConditions:lookup?key={api_key}&location.latitude={lat}&location.longitude={lng}"
-    
+    # Step 2: Fetch Current Conditions.
+    # Key goes in the X-Goog-Api-Key header (not the query string) so it doesn't
+    # leak into proxy/access logs or shell history.
+    weather_url = f"https://weather.googleapis.com/v1/currentConditions:lookup?location.latitude={lat}&location.longitude={lng}"
+    weather_req = urllib.request.Request(
+        weather_url, headers={"X-Goog-Api-Key": api_key}, method="GET"
+    )
+
     try:
-        with urllib.request.urlopen(weather_url) as response:
+        with urllib.request.urlopen(weather_req, timeout=HTTP_TIMEOUT) as response:
             weather_data = json.loads(response.read().decode())
             
             print(f"Current Weather for {display_name}:")

@@ -3,8 +3,10 @@ import os
 import json
 import datetime
 import urllib.request
+import urllib.parse
 
 PLACES_BASE = "https://places.googleapis.com/v1/places"
+HTTP_TIMEOUT = 15  # seconds — bound every request so a stalled API can't hang the agent turn
 
 # Shared "card" fields for list results (search + nearby).
 # currentOpeningHours.openNow = LIVE open status; id = needed to chain into `details`.
@@ -63,7 +65,7 @@ def _post(url, payload, field_mask):
         },
         method="POST",
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -76,7 +78,7 @@ def _get(url, field_mask):
         },
         method="GET",
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -221,7 +223,9 @@ def cmd_nearby(lat, lng, radius, types=None, open_now=False, top=None):
 
 
 def cmd_details(place_id):
-    pid = place_id.split("places/")[-1]
+    # url-encode the id (safe="" also encodes any stray "/") so caller-supplied
+    # input can't alter the request path
+    pid = urllib.parse.quote(place_id.split("places/")[-1], safe="")
     try:
         p = _get(f"{PLACES_BASE}/{pid}", DETAILS_FIELDS)
         name = p.get("displayName", {}).get("text", "Unknown")
